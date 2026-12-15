@@ -17,6 +17,8 @@ and opens it. Run by launchd at 08:00, at login and hourly, at most once a day a
                              writes reports/<date>[-relocation]-cache.html; add --regrade to re-run Haiku + Sonnet verify on the cached jobs
                              (posting text cached in cache/postings/<id>.txt and reused); --no-open skips the browser. Every live run saves its
                              fetched + filtered + graded jobs to cache/<date>.json.
+  python3 jobs.py --add chrome  fetch a source now (here pracuj+theprotocol via Claude in Chrome) and merge its new jobs
+                             into today's reports (needs today's daily run)
   python3 jobs.py --only a,b run only these sources (names as in the status line, e.g. swissdevjobs,watch:<Company>)
 """
 import datetime as dt, html, http.client, json, os, re, socket, subprocess, sys, threading, time, traceback
@@ -1261,7 +1263,7 @@ def from_cache(args):
         report(lst, status, since, path, rl, banner); paths.append(path)
     print(f"from cache {day}: core {len(core)} (A {sum(j['grade']=='A' for j in core)}), relocation {len(reloc)} -> {paths}")
     if "--no-open" not in args:
-        for p in paths: subprocess.run(["open", p])
+        open_reports(paths)
 
 
 # ---------------------------------------------------------------- live progress page
@@ -1471,6 +1473,15 @@ def bring_tab_to_front(url, wait=1.5):
         pass
 
 
+def open_reports(paths, front=False):
+    """Open the result pages in the default browser, in order. front=True (dry and interactive runs) also selects
+    the first (core) page's tab and brings the browser forward; the 08:00 run just opens them, as before."""
+    for p in reversed(paths):          # core (first) opens last, so it is the active tab
+        subprocess.run(["open", p])
+    if front and paths:
+        bring_tab_to_front("file://" + paths[0])
+
+
 PROG = Progress()
 
 
@@ -1583,8 +1594,8 @@ def retry_run(args, state, d, keys, today):
         status[k] = status[k] + v if isinstance(v, int) and isinstance(status.get(k), int) else v
     for k, v in gs.items(): status[k + " (retry)"] = v
     d["core"] += core_new; d["reloc"] += reloc_new
-    d["failed_key"] = still
-    result = "PARTIAL" if still else "OK"
+    d["failed_key"] = [k for k in d.get("failed_key", []) if k not in keys] + [k for k in still if k in KEY_SOURCES]
+    result = "PARTIAL" if d["failed_key"] else "OK"
     d["result"] = result
     PROG.set(phase="writing reports")
     tc, tr = top(d["core"]), top(d["reloc"])
@@ -1607,7 +1618,7 @@ def retry_run(args, state, d, keys, today):
     print(f"retry {keys}: recovered {recovered}, still failing {still}; +{nc} core +{nr} relocation -> {paths}")
     print(json.dumps(status, ensure_ascii=False))
     if "--no-open" not in args:
-        for p in paths: subprocess.run(["open", p])
+        open_reports(paths)
         notify("Job digest " + result, f"retry recovered {', '.join(recovered) or 'nothing'}: +{nc} core / +{nr} relocation" + (f"; still failing: {', '.join(still)}" if still else ""))
     PROG.finish(result, f"retry of {', '.join(keys)}: recovered {', '.join(recovered) or 'nothing'}, +{nc} core / +{nr} relocation new jobs"
                 + (f"; still failing: {', '.join(still)}" if still else ""),
@@ -1633,6 +1644,16 @@ def main():
             if n not in names: del SOURCES[n]
     cache_file = os.path.join(CACHE, f"{today}.json")
     cached = json.load(open(cache_file)) if os.path.exists(cache_file) else None
+    if "--add" in sys.argv[1:]:   # e.g. --add chrome: fetch these sources now and merge new jobs into today's reports
+        alias = {"chrome": "pracuj+theprotocol (Chrome)"}
+        keys = [alias.get(k.strip(), k.strip()) for k in sys.argv[sys.argv.index("--add") + 1].split(",")]
+        keys = [k for k in keys if k in SOURCES]
+        PROG.begin(enabled=True, allow_open="--no-open" not in args)
+        if not keys or not cached:
+            PROG.finish("FAILED", "nothing to add: unknown source" if not keys else "no daily run today yet: run the daily digest first")
+            return
+        PROG.set(note=f"adding {', '.join(keys)} to today's results")
+        return retry_run(args, state, cached, keys, today)
     done_today = state.get("last_day") == today and "--force" not in args and not dry
     retry_keys = [k for k in (cached or {}).get("failed_key", []) if k in SOURCES] if done_today and cached and not only else []
     PROG.begin(enabled=True, allow_open="--no-open" not in args and (dry or not done_today or bool(retry_keys)), dry=dry)
@@ -1690,7 +1711,19 @@ def main():
         for name, lst in (("CORE", core), ("RELOCATION", reloc)):
             print(f"== {name} {len(lst)}")
             for j in lst: print(f"{j['score']:>3} {j['source']:<22} {j['title'][:55]} | {j['company'][:20]} | {j['where'][:40]} | {j.get('country','')}")
-        PROG.finish(result, f"dry run: {n_src - n_err}/{n_src} sources OK; {len(core)} core / {len(reloc)} relocation new jobs (printed in the terminal, nothing saved)")
+        # Same reports and auto-open as a live run, under -dry-run names, so the opening is testable without
+        # saving anything (no cache, no seen-state, no last-run, no notification). Grades are rule scores (no AI).
+        PROG.set(phase="writing dry-run reports")
+        os.makedirs(REPORTS, exist_ok=True)
+        dpaths = [os.path.join(REPORTS, f"{today}-dry-run.html"), os.path.join(REPORTS, f"{today}-relocation-dry-run.html")]
+        dbanner = run_banner(result, f"DRY RUN, nothing saved; rule scores only, no AI grades. {detail}")
+        for lst, p, rl in ((core, dpaths[0], False), (reloc, dpaths[1], True)):
+            report(lst, status, since, p, rl, dbanner)
+        PROG.finish(result, f"dry run: {n_src - n_err}/{n_src} sources OK; {len(core)} core / {len(reloc)} relocation new jobs (nothing saved)",
+                    [("Core results (dry run)", dpaths[0]), ("Relocation results (dry run)", dpaths[1])])
+        if "--no-open" not in args:
+            open_reports(dpaths, front=True)
+        print("dry-run reports:", *dpaths)
         return
 
     PROG.set(phase="writing reports")
@@ -1706,7 +1739,7 @@ def main():
         write_last_run("FAILED", f"{n_err} of {n_src} sources errored ({reason})")
         print(f"RUN FAILED: {n_err} of {n_src} sources errored ({reason}); day not marked done")
         if "--no-open" not in args:
-            for p in paths: subprocess.run(["open", p])
+            open_reports(paths)
             notify("Job digest FAILED", f"{n_err} of {n_src} sources errored, will retry")
         PROG.finish("FAILED", f"{n_err} of {n_src} sources errored ({reason}); day not marked done, will retry hourly", links)
         sys.exit(1)
@@ -1717,7 +1750,7 @@ def main():
     ac = sum(1 for j in core if j["grade"] == "A"); ar = sum(1 for j in reloc if j["grade"] == "A")
     print(f"core {len(core)} (A {ac}) -> {paths[0]}; relocation {len(reloc)} (A {ar}) -> {paths[1]}"); print(json.dumps(status, ensure_ascii=False))
     if "--no-open" not in args:
-        for p in paths: subprocess.run(["open", p])
+        open_reports(paths)
         notify("Job digest " + result, (f"PARTIAL: {', '.join(fk)} failed, " if fk else "OK: ") + f"{len(core)} core / {len(reloc)} relocation jobs")
     write_last_run(result, f"{detail}, {len(core)} core / {len(reloc)} relocation jobs")
     PROG.finish(result, f"{detail}; {len(core)} core / {len(reloc)} relocation jobs" + ("; failed key sources are retried hourly" if fk else ""), links)
