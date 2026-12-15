@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS LaunchAgent for the daily digest. Replace __KIT__ (absolute path of this repo), __PYTHON__ (python
+     with python-jobspy installed, e.g. __KIT__/.venv/bin/python) and __DATA__ (absolute DIGEST_DATA), save as
+     ~/Library/LaunchAgents/com.example.jobdigest.plist and load it:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.jobdigest.plist
+     jobs.py itself makes sure it runs at most once a day and never before 08:00, so hourly + at-login is safe. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.example.jobdigest</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>sleep 60; "__PYTHON__" "__KIT__/digest/jobs.py"</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>__DATA__/run.log</string>
+  <key>StandardErrorPath</key><string>__DATA__/run.log</string>
+</dict></plist>

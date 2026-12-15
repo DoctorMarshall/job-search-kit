@@ -1,0 +1,95 @@
+# ROLE ANALYSIS FORMAT
+#
+# An analysis agent reads a job posting (job-posting.md) and the master profile, then writes ONE file:
+#   <CV_ROOT>/<Company>/<Role>/role-analysis.yaml   (CV_ROOT: personal/jobkit_settings.py)
+# generate_cv.py turns it plus master-profile.yaml into the CV. The agent only SELECTS and ORDERS facts by id.
+# It never writes new claims. A fact that is not in master-profile.yaml with status `confirmed` cannot reach a CV.
+# If a useful fact is missing or only `linkedin`/`unconfirmed`, put it under `questions_for_candidate`, not in the CV.
+#
+# This file documents every key. required = must be present. Values below are illustrative.
+# Facts, stats, sentences, skills are referenced by their ids from master-profile.yaml.
+
+schema_version: 1                       # required
+
+role:                                   # required
+  company: "Example Bank"               # folder level 1 under CV_ROOT
+  title: "Technical Lead"               # posting title, folder level 2
+  role_name: "Technical Lead"           # used in the file name: "CV <role_name> - <person.name>.pdf"
+  folder: "~/CVs/Example Bank/Technical Lead"   # output folder; source/ and the PDF go here. CLI --out overrides.
+  posting_file: "job-posting.md"        # saved posting text next to this file (posting text only)
+  posting_url: ""                       # optional
+  seniority: "senior IC with team lead scope"   # free text, one line
+  language: "en"                        # CV language; only en is supported
+
+analysis:                               # recommended. Not rendered, used for ranking, the report and the review.
+  summary: "One or two sentences: what this job really is."
+  target_domain_fit: "strong | partial | weak, one line why"
+  requirements:                         # ranked, most important first. Mirror the posting's own words.
+    - id: r1
+      text: "Control environment or Technology controls experience"
+      kind: requirement                 # requirement | duty | nice_to_have
+      priority: must                    # must | high | medium | low
+      evidence_tags: [controls, audit, sox]        # fact tags that prove it
+      evidence_facts: [acme-prod-lead, beta-delivered]  # best fact ids (optional); report flags if none is on the CV
+      status: covered                   # covered | partial | gap  (the analyst's honest view)
+      note: ""
+  ats_keywords:                         # exact phrases the posting uses; report lists which appear in the CV text
+    - "Technology controls"
+    - "API standards"
+  tag_weights:                          # fact tag -> importance 1..5. Drives auto-fill, ordering and which
+    controls: 5                         # linkedin/unconfirmed facts become questions. Common tags:
+    api: 4                              # delivery architecture controls kyc payments automation ai leadership
+    standards: 5                        # api data security audit cicd mentoring pm planning production
+  gaps:                                 # known gaps. NEVER claimed. Also used as interview-prep input.
+    - text: "No formal IT Service Owner role"
+      severity: high                    # high | medium | low
+      honest_framing: "Owned a payments platform in production, with vendor escalations, as its service owner."
+  never_claim_terms:                    # case-insensitive regex. generate_cv.py aborts if any appears in the CV text.
+    - "\\bJava\\b"
+    - "IT Service Owner"
+  questions_for_candidate: []          # analyst's own questions (the generator adds its own from the profile)
+
+cv:                                     # required: what is rendered
+  tag: "Technical Lead"                 # page-2 header and <title>
+  role_line: "Technical Lead · Regulated Platforms & Standards"   # target title line under the name
+  eyebrow: "Engineering Standards · Controls · Onboarding & KYC"  # strip above the stat cards, uppercase in CSS
+  contact:                              # optional overrides (HTML allowed in line1)
+    line1: null                         # default: phone, email, LinkedIn
+    line2: ["Berlin, hybrid", "Available in 1 week"]   # e.g. ["Berlin · remote across EU", "Available in 1 week"]
+  stats:                                # exactly 4 cards, in order. Only confirmed stats; label = key in the stat's `labels`
+    - {id: st-issued, label: architected}
+    - {id: st-perf, label: default}
+    - {id: st-team10, label: default}
+    - {id: st-team-growth, label: default}
+  profile:                              # 3 or 4 plain sentences
+  # gap_bullets: [proj-a, proj-b]       # optional (style v2): confirmed fact ids shown under the career-break row on page 1
+    sentences: [pf-lead, pf-acme, pf-gap]    # ordered profile_sentences ids
+    text_override: null                 # optional free text; still linted (ban patterns, em dash). Prefer sentences.
+  gap: gap-default                      # id from gap_entries: the career-break / current row on page 1
+
+  experience:                           # per master role id (CV_PAGE1_ROLES + CV_PAGE2_ROLES). All keys optional.
+    acme-principal:
+      pin: [acme-arch, acme-standards]   # always used, in this order, first
+      fill: auto                        # auto = top up with the best-scoring confirmed facts; false = pins only
+      max_bullets: 8                    # cap for pins plus auto fill
+      min_bullets: 4                    # the fitter never drops below this
+      must: []                          # ids the fitter may shorten but never drop
+      exclude: []                       # ids never to use for this role
+    acme-dev: {pin: [acme-dev-core], fill: false, max_bullets: 1}
+    beta-lead: {pin: [beta-team, beta-delivered], fill: false, max_bullets: 3}
+    gamma-spec: {pin: [gamma-rpa], fill: false, max_bullets: 1}
+
+  capabilities:                         # table rows on page 2, in order. Either a preset or a custom row.
+    - {preset: tl_standards}            # presets live in master-profile.yaml capability_presets
+    - {label: "Technical", items: [t-ts, t-node, "t-sql", "d-payments@tl"]}   # id or id@variant; non-confirmed items are skipped
+    - {preset: lang}
+    # add `optional: true` to a row the fitter may remove last
+
+  projects:                             # personal projects, in order. Keep them short (2 or 3 sentences each).
+    - {id: side-project, pin: [sp-main, sp-tests], max_bullets: 2}
+    - {id: other-project, pin: [op-main]}
+    - {id: small-tool, pin: [st-main], optional: true}
+
+fit:                                    # optional
+  min_free_mm: 3                        # required free space above the footer and consent on each page
+  max_iterations: 30

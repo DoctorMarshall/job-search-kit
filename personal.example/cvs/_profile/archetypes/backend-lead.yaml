@@ -1,0 +1,35 @@
+# Archetype: starting point for a role-analysis.yaml (copy into <CV_ROOT>/<Company>/<Role>/ and adapt).
+# Format: cv/role-analysis.schema.yaml in the repo.
+schema_version: 1
+role:
+  company: "Example Co"
+  title: "Senior Backend Engineer"
+  role_name: "Senior Backend Engineer"
+  folder: "Example Co/Senior Backend Engineer"   # relative paths: relative to where you run the generator; prefer absolute
+  posting_file: "job-posting.md"
+  seniority: "senior IC"
+  language: "en"
+analysis:
+  ats_keywords: ["Node.js", "TypeScript", "PostgreSQL"]
+  tag_weights: {backend: 5, payments: 4, aws: 4, leadership: 2}
+  never_claim_terms: ["\\bPHP\\b"]
+cv:
+  tag: "Senior Backend Engineer"
+  role_line: "Senior Backend Engineer · Payments"
+  eyebrow: "Backend · Payments · AWS"
+  stats:
+    - {id: st-team, label: default}
+    - {id: st-uptime, label: default}
+    - {id: st-years, label: default}
+  profile:
+    sentences: [pf-lead, pf-acme, pf-gap]
+  gap: gap-default
+  experience:
+    acme-lead: {pin: [acme-arch], fill: auto, max_bullets: 3}
+    acme-dev: {pin: [acme-dev-core], fill: false, max_bullets: 1}
+    beta-dev: {pin: [beta-api], fill: false, max_bullets: 1}
+  capabilities:
+    - {preset: tech}
+    - {preset: lang}
+  projects:
+    - {id: side-project, pin: [sp-main], max_bullets: 1}

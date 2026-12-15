@@ -1,0 +1,24 @@
+# ---- personal data: NEVER commit ----
+/personal/
+.claude-token
+*.token
+.env
+# outputs written when you try the sample in personal.example/
+/personal.example/digest/state.json
+/personal.example/digest/last-run.txt
+/personal.example/digest/run.log
+/personal.example/digest/reports/*
+/personal.example/digest/cache/*
+/personal.example/tracker/patch-*.json
+/personal.example/tracker/last-error.log
+/personal.example/cvs/_profile/DIGEST.md
+/personal.example/cvs/*/*/source/
+/personal.example/cvs/*/*/*.pdf
+!/personal.example/digest/reports/.keep
+!/personal.example/digest/cache/.keep
+# ---- tooling ----
+__pycache__/
+*.pyc
+.venv/
+.pydeps/
+.DS_Store

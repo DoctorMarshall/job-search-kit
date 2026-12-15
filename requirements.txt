@@ -1,0 +1,4 @@
+# digest/jobs.py: only the Indeed source needs a package; everything else is the standard library.
+python-jobspy
+# cv/: PyYAML (generate_cv.py installs it into cv/.pydeps on first run if it is missing)
+pyyaml

@@ -1,0 +1,27 @@
+{
+ "last_scan": "2026-01-01",
+ "applications": [
+  {
+   "company": "Example Corp",
+   "role": "Senior Backend Engineer",
+   "status": "ack",
+   "channel": "portal",
+   "applied_date": "2026-01-02",
+   "last_event_date": "2026-01-03",
+   "posting_url": "",
+   "cv_path": null,
+   "next_action": "wait for recruiter",
+   "follow_up_due": "",
+   "events": [
+    {
+     "date": "2026-01-03",
+     "type": "ack",
+     "source": "gmail",
+     "ref": "",
+     "note": "application received"
+    }
+   ],
+   "_cat": "noreply"
+  }
+ ]
+}

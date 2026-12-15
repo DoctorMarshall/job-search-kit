@@ -1,0 +1,72 @@
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+:root {
+  --paper: #f7f3ea; --navy: #18233a; --navy-rule: #34405a; --brass: #94753a; --gold: #d9b66a;
+  --rule: #d9cdb2; --ink: #1f2a40; --mute: #5d6780; --pale: #cdd3df;
+}
+body { font-family: 'Libre Franklin', sans-serif; font-weight: 400; font-size: 9.2pt; line-height: 1.5; color: var(--ink);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2, h3, p, ul { margin: 0; }
+a { color: inherit; text-decoration: none; }
+p, li, td { text-wrap: pretty; }
+.stat .l { text-wrap: balance; }
+.nw { white-space: nowrap; }
+
+.page { width: 210mm; height: 297mm; background: var(--paper); padding: 13mm 16mm 0; position: relative; overflow: hidden; page-break-after: always; }
+.page:last-child { page-break-after: auto; }
+.content { height: calc(297mm - 13mm - 15mm); }   /* inner area that must hold everything above the footer */
+.foot { position: absolute; left: 16mm; right: 16mm; bottom: 8mm; display: flex; justify-content: space-between;
+  font-size: 7pt; letter-spacing: 2pt; text-transform: uppercase; color: var(--brass); border-top: .25mm solid var(--rule); padding-top: 2mm; }
+
+/* running strip */
+.strip { display: flex; justify-content: space-between; font-size: 7.2pt; font-weight: 500; letter-spacing: 2pt; text-transform: uppercase;
+  color: var(--brass); border-bottom: .3mm solid var(--brass); padding-bottom: 1.8mm; }
+
+/* header */
+.head { display: grid; grid-template-columns: 1fr 30mm; gap: 8mm; align-items: center; margin: 6.5mm 0 6mm; }
+h1 { font-family: 'Libre Caslon Text', serif; font-weight: 400; font-size: 31pt; line-height: 1.02; letter-spacing: -.2pt; color: var(--navy); }
+.role { font-family: 'Libre Caslon Text', serif; font-style: italic; font-size: 12pt; color: var(--brass); margin: 2mm 0 3mm; }
+.contact + .contact { margin-top: 1mm; color: var(--mute); }
+.contact { display: flex; flex-wrap: wrap; column-gap: 0; row-gap: 1mm; font-size: 8.2pt; color: var(--ink); }
+.contact span + span::before { content: ""; display: inline-block; width: 1mm; height: 1mm; border-radius: 50%; background: var(--brass);
+  margin: 0 2.6mm; vertical-align: middle; position: relative; top: -.2mm; }
+.photo { width: 30mm; height: 30mm; border-radius: 50%; object-fit: cover; object-position: 50% 22%; display: block;
+  border: .7mm solid var(--paper); box-shadow: 0 0 0 .45mm var(--brass); }
+
+/* stats band */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--navy); margin-bottom: 6.5mm; }
+.stat { padding: 4mm 4.5mm 3.8mm; border-right: .25mm solid var(--navy-rule); }
+.stat:last-child { border-right: 0; }
+.stat .v { font-family: 'Libre Caslon Text', serif; font-size: 21pt; line-height: 1; color: var(--gold); font-variant-numeric: lining-nums tabular-nums; }
+.stat .l { font-size: 7.4pt; line-height: 1.38; color: var(--pale); margin-top: 1.8mm; }
+
+/* sections */
+section + section { margin-top: 5.5mm; }
+h2 { font-family: 'Libre Caslon Text', serif; font-weight: 400; font-size: 14.5pt; color: var(--navy); line-height: 1; margin-bottom: 3mm;
+  display: flex; align-items: baseline; gap: 2.8mm; }
+h2 .cont { font-family: 'Libre Caslon Text', serif; font-style: italic; font-size: 10.5pt; color: var(--brass); margin-left: -1mm; }
+h2 .no { font-family: 'Libre Franklin', sans-serif; font-size: 7.6pt; font-weight: 600; letter-spacing: 0; color: var(--brass); }
+.profile { font-size: 10pt; line-height: 1.56; color: var(--ink); }
+
+.row { display: grid; grid-template-columns: 22mm 1fr; column-gap: 5mm; border-top: .25mm solid var(--rule); padding: 2.6mm 0 2.8mm; }
+.row:last-child { padding-bottom: 0; }
+.when { font-size: 8pt; font-weight: 600; color: var(--brass); letter-spacing: .2pt; padding-top: .5mm; font-variant-numeric: lining-nums tabular-nums; }
+h3 { font-size: 10.2pt; font-weight: 700; color: var(--navy); line-height: 1.3; }
+.org { font-size: 8.5pt; color: var(--mute); margin: .3mm 0 1.5mm; }
+.org b { font-weight: 600; color: var(--ink); }
+ul { padding-left: 3.6mm; }
+li { margin-bottom: 1mm; padding-left: .6mm; }
+li:last-child { margin-bottom: 0; }
+li::marker { color: var(--brass); font-size: 8pt; }
+
+/* capabilities table */
+table { width: 100%; border-collapse: collapse; }
+td { border-top: .25mm solid var(--rule); padding: 2.2mm 0 2.3mm; vertical-align: top; line-height: 1.5; }
+td.k { width: 27mm; padding-right: 5mm; font-size: 8pt; font-weight: 600; color: var(--brass); padding-top: 2.5mm; }
+tr:last-child td { padding-bottom: 0; }
+
+/* page 2 */
+.strip2 { display: flex; justify-content: space-between; align-items: baseline; border-bottom: .3mm solid var(--brass); padding-bottom: 1.8mm; margin-bottom: 8mm; }
+.strip2 .n { font-family: 'Libre Caslon Text', serif; font-size: 12pt; color: var(--navy); }
+.strip2 .r { font-size: 7.2pt; font-weight: 500; letter-spacing: 2pt; text-transform: uppercase; color: var(--brass); }

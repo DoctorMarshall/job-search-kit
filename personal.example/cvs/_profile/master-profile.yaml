@@ -1,0 +1,84 @@
+# MASTER PROFILE (made-up sample candidate). Single source of truth for every CV.
+# Only items with status: confirmed ever reach a CV. Other statuses: linkedin | unconfirmed | banned.
+# Every item has an id (unique), status, tags (for matching a posting) and source (where the fact came from).
+schema_version: 1
+last_updated: "2026-01-01"
+
+person:
+  name: "Alex Example"
+  phone: "+48 000 000 000"
+  email: "alex@example.com"
+  linkedin: "linkedin.com/in/alex-example"
+  linkedin_url: "https://www.linkedin.com/in/alex-example"
+  location: "Warsaw, Poland"
+  default_contact_line2: ["Warsaw, hybrid", "Available in 1 month"]
+  consent_clause: "I consent to the processing of my personal data for this recruitment process, under Art. 6(1)(a) GDPR."
+  status: confirmed
+  source: "sample"
+
+ban_patterns:                       # regex, case-insensitive; generate_cv.py refuses to render a CV that matches
+  - {pattern: "passionate", reason: "cliche"}
+  - {pattern: "spearheaded", reason: "cliche"}
+
+employers:
+  - id: acme
+    name: "Acme Payments"
+    status: confirmed
+    source: "sample"
+    roles:
+      - {id: acme-lead, official_title: "Engineering Lead", display_title: "Engineering Lead", dates_cv: "2022 – 2025", org_line: "Acme Payments · card payments, remote", status: confirmed, source: "sample"}
+      - {id: acme-dev, official_title: "Senior Backend Developer", display_title: "Senior Backend Developer", dates_cv: "2019 – 2022", org_line: "Acme Payments", status: confirmed, source: "sample"}
+  - id: beta
+    name: "Beta Software"
+    status: confirmed
+    source: "sample"
+    roles:
+      - {id: beta-dev, official_title: "Backend Developer", display_title: "Backend Developer", dates_cv: "2016 – 2019", org_line: "Beta Software · Warsaw", status: confirmed, source: "sample"}
+
+education:
+  - {id: edu-msc, institution: "Warsaw University of Technology", location: "Warsaw", dates_cv: "2011 – 2016", detail: "MSc Computer Science", line: "MSc Computer Science", status: confirmed, source: "sample"}
+
+languages:
+  - {id: lang-pl, name: "Polish", level: "native", cv: "Polish (native)", status: confirmed, source: "sample"}
+  - {id: lang-en, name: "English", level: "C1", cv: "English (C1)", status: confirmed, source: "sample"}
+
+stats:                              # stat cards on page 1; labels = the caption variants a role analysis can pick
+  - {id: st-team, value: "6", status: confirmed, tags: [leadership], source: "sample", labels: {default: "engineers led on the card platform"}}
+  - {id: st-uptime, value: "99.95%", status: confirmed, tags: [production], source: "sample", labels: {default: "payments API availability over 2024"}}
+  - {id: st-years, value: "9", status: confirmed, tags: [backend], source: "sample", labels: {default: "years building backend systems"}}
+
+profile_sentences:
+  - {id: pf-lead, status: confirmed, tags: [leadership], text: "Engineering lead with nine years in backend systems, the last six in card payments.", source: "sample"}
+  - {id: pf-acme, status: confirmed, tags: [payments], text: "At Acme Payments I led a team of six that ran the card authorisation platform on AWS.", source: "sample"}
+  - {id: pf-gap, status: confirmed, tags: [ai], text: "Since 2025 I have been building small tools with TypeScript and coding agents.", source: "sample"}
+
+gap_entries:                        # the first row on page 1 (career break or current activity)
+  - {id: gap-default, status: confirmed, dates_cv: "2025 – now", title: "Career break, personal projects", bullets: ["Building small TypeScript tools."], tags: [], source: "sample"}
+
+facts:                              # CV bullets; employer = role id; weight 1..5; slot/covers avoid near-duplicates
+  - {id: acme-arch, employer: acme-lead, status: confirmed, weight: 5, tags: [architecture, payments, aws], text: "Designed the card authorisation service on AWS Lambda and DynamoDB, handling peak traffic without manual scaling.", source: "sample"}
+  - {id: acme-team, employer: acme-lead, status: confirmed, weight: 4, tags: [leadership, hiring], text: "Grew the team from 3 to 6 engineers and ran hiring, onboarding and weekly 1:1s.", source: "sample"}
+  - {id: acme-incident, employer: acme-lead, status: confirmed, weight: 3, tags: [production], text: "Introduced an on-call rota and blameless post-mortems.", source: "sample"}
+  - {id: acme-dev-core, employer: acme-dev, status: confirmed, weight: 4, tags: [backend, payments], text: "Built the settlement reconciliation jobs in Node.js and PostgreSQL.", source: "sample"}
+  - {id: beta-api, employer: beta-dev, status: confirmed, weight: 3, tags: [backend, api], text: "Wrote REST APIs for a logistics client in TypeScript.", source: "sample"}
+  - {id: acme-k8s, employer: acme-lead, status: unconfirmed, weight: 3, tags: [kubernetes], text: "Ran Kubernetes in production.", source: "guess: ask the candidate before using"}
+
+projects:
+  - id: side-project
+    name: "Ledger Kata"
+    dates_cv: "2025"
+    stack: "TypeScript · PostgreSQL"
+    status: confirmed
+    source: "sample"
+    facts:
+      - {id: sp-main, status: confirmed, weight: 3, tags: [backend], text: "A double-entry ledger library with property-based tests.", source: "sample"}
+
+skills:                             # items for capability rows; variants are picked with id@variant
+  - {id: t-ts, group: tech, text: "TypeScript", status: confirmed, tags: [backend], source: "sample"}
+  - {id: t-node, group: tech, text: "Node.js", status: confirmed, tags: [backend], source: "sample"}
+  - {id: t-pg, group: tech, text: "PostgreSQL", status: confirmed, tags: [backend], source: "sample"}
+  - {id: t-aws, group: tech, text: "AWS (Lambda, DynamoDB)", status: confirmed, tags: [aws], source: "sample"}
+
+capability_presets:
+  tech: {label: "Technical", items: [t-ts, t-node, t-pg, t-aws]}
+  lang: {label: "Languages", items: [lang-pl, lang-en]}
