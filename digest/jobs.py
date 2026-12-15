@@ -11,7 +11,8 @@ and opens it. Run by launchd at 08:00, at login and hourly, at most once a day a
   python3 jobs.py --force    run again today
   python3 jobs.py --no-ai    rule scores only, no Claude call
   python3 jobs.py --no-open  do not open the report
-  python3 jobs.py --dry-run  no Claude call, does not mark jobs seen, no report/open; prints the new jobs
+  python3 jobs.py --dry-run  no Claude call, does not mark jobs seen, no report; prints the new jobs and opens
+                             a live progress page (reports/status-dry-run.html)
   python3 jobs.py --from-cache [date]  rebuild reports from cache/<date>.json (default today): NO source fetches, seen-state and done flag untouched,
                              writes reports/<date>[-relocation]-cache.html; add --regrade to re-run Haiku + Sonnet verify on the cached jobs
                              (posting text cached in cache/postings/<id>.txt and reused); --no-open skips the browser. Every live run saves its
@@ -106,7 +107,8 @@ def money(lo, hi, cur, unit="", kind=""):
 # ---------------------------------------------------------------- sources
 def src_justjoin(since):
     out, cursor = [], 0
-    for _ in range(15):
+    for page in range(15):
+        PROG.tick("justjoin", page, 15, f"page {page + 1} (100 newest offers per page, stops at the last run's date); {len(out)} senior offers so far")
         d = jget(f"https://justjoin.it/api/candidate-api/offers?from={cursor}&itemsCount=100&sortBy=newest&orderBy=descending")
         rows = d.get("data", [])
         for x in rows:
@@ -126,7 +128,9 @@ def src_justjoin(since):
 
 
 def src_nofluff(since):
+    PROG.tick("nofluffjobs", detail="downloading the full Polish posting list (one large request, up to 90 s)")
     d = jget("https://nofluffjobs.com/api/posting?region=pl", timeout=90)
+    PROG.tick("nofluffjobs", detail=f"downloaded {len(d.get('postings', []))} postings, filtering")
     out = []
     for x in d.get("postings", []):
         if not set(x.get("seniority") or []) & {"Senior", "Expert"}: continue
@@ -176,10 +180,15 @@ def src_linkedin(since):
     hubs = [(f"location={urllib.parse.quote(h)}", "") for h in S.LI_RELOCATION_HUBS]
     out = []
     n_req = n_bad = 0; last_err = None
+    plan = lambda q: [(pm, st) for pm in places + (hubs if q in LI_HUB_QUERIES else []) for st in ((0, 25, 50) if pm in places[:2] else (0,))]
+    total, step = sum(len(plan(q)) for q in LI_QUERIES), 0
     for q in LI_QUERIES:
         for (place, mode), start in [(pm, st) for pm in places + (hubs if q in LI_HUB_QUERIES else [])
                                      for st in ((0, 25, 50) if pm in places[:2] else (0,))]:
             # 9 Dec 2026: the first two places read 3 pages (75) per query; page 1 alone missed most LinkedIn alert jobs
+            step += 1
+            where = "remote" if "f_WT=2" in place else urllib.parse.unquote(place.split("=", 1)[-1].split("&")[0])[:28]
+            PROG.tick("linkedin", step, total, f"'{q}' · {where} · page {start // 25 + 1} · {len(out)} jobs, {n_bad} failed requests")
             if start and LI_SHORT.get((q, place)): continue
             url = (f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?"
                    f"keywords={urllib.parse.quote(q)}&{place}&f_TPR=r{hours * 3600}&f_E=4%2C5%2C6&start={start}")
@@ -189,6 +198,7 @@ def src_linkedin(since):
                     h = get(url, timeout=25); break
                 except Exception as e:
                     last_err = e
+                    PROG.tick("linkedin", detail=f"'{q}': {'rate-limited (429), waiting 8 s' if '429' in str(e) else type(e).__name__ + ', retrying in 3 s'}")
                     time.sleep(8 if "429" in str(e) else 3)
             n_req += 1
             if h is None:
@@ -313,8 +323,10 @@ def src_indeed(since):
     """Indeed Poland through JobSpy (its own Glassdoor/Google modules return nothing for Poland)."""
     from jobspy import scrape_jobs
     out = []
+    total, step = len(S.INDEED_QUERIES) * len(S.INDEED_LOCATIONS), 0
     for q in S.INDEED_QUERIES:
         for loc in S.INDEED_LOCATIONS:
+            PROG.tick("indeed", step, total, f"'{q}' · {loc or 'whole country'} · {len(out)} jobs"); step += 1
             kw = dict(site_name=["indeed"], search_term=q, country_indeed=S.INDEED_COUNTRY, results_wanted=25, verbose=0)
             if loc: kw["location"] = loc
             df = scrape_jobs(**kw)
@@ -336,7 +348,8 @@ EU_OK = re.compile(r"poland|polska|europe|\beu\b|emea|worldwide|anywhere", re.I)
 def src_wellfound(since):
     """Wellfound public role pages carry the listings (with accepted remote countries) in their page data."""
     out = []
-    for role in WF_ROLES:
+    for ri, role in enumerate(WF_ROLES):
+        PROG.tick("wellfound", ri, len(WF_ROLES), role)
         for path in (f"role/r/{role}", f"role/l/{role}/poland"):
             try:
                 h = get(f"https://wellfound.com/{path}")
@@ -505,7 +518,8 @@ def src_postkilo(since):
         if isinstance(v, dict): return {k: un(x) for k, x in v.items()}
         return v
     out = []
-    for fam in POSTKILO_FAMILIES:
+    for i, fam in enumerate(POSTKILO_FAMILIES):
+        PROG.tick("postkilo", i, len(POSTKILO_FAMILIES), fam)
         h = get(f"https://postkilo.com/{fam}/")
         m = re.search(r'props="([^"]*initialRows[^"]*)"', h)
         if not m: continue
@@ -597,6 +611,7 @@ def src_ecb(since):
     No posted date on the list (only the closing date), so seen-state alone stops repeats."""
     out, seen = [], set()
     for off in range(0, 200, 10):
+        PROG.tick("ecb", off // 10, 20, f"listing page {off // 10 + 1}")
         h = get(f"https://talent.ecb.europa.eu/careers/SearchJobs/?jobRecordsPerPage=10&jobOffset={off}")
         rows = re.findall(r'href="(https://talent\.ecb\.europa\.eu/careers/JobDetail/[^"?]+/(\d+))"[^>]*>(.*?)</a>(.*?)(?=href="https://talent\.ecb\.europa\.eu/careers/JobDetail/[^"?]+/\d+"[^>]*>[^<]*\w|$)', h, re.S)
         new = 0
@@ -626,7 +641,8 @@ def src_kpmg(since):
     """KPMG Europe & Middle East careers (SuccessFactors RMK, ema-careers.kpmg.com) public RSS per keyword (9 Dec 2026).
     Includes KPMG Belgium's EU Institutions practice (Zaventem/Brussels)."""
     out, seen = [], set()
-    for q in KPMG_QUERIES:
+    for i, q in enumerate(KPMG_QUERIES):
+        PROG.tick("kpmg", i, len(KPMG_QUERIES), f"'{q}'")
         x = get(f"https://ema-careers.kpmg.com/services/rss/job/?locale=en_US&keywords=({urllib.parse.quote(q)})")
         for it in ET.fromstring(x).findall(".//item"):
             link = (it.findtext("link") or "").split("?")[0]
@@ -659,7 +675,12 @@ def src_email(since):
     import subprocess, glob
     f = os.path.join(CACHE, f"email-alerts-{dt.date.today().isoformat()}.json")
     if not os.path.exists(f):
-        subprocess.run([os.path.join(HERE, "email_alerts.sh")], timeout=1200, check=False)
+        t0 = time.time()
+        proc = subprocess.Popen([os.path.join(HERE, "email_alerts.sh")])
+        while proc.poll() is None and time.time() - t0 < 1200:   # heartbeat while claude -p reads the emails
+            PROG.tick("email alerts", detail=f"claude -p is reading job-alert emails (Gmail, read-only): {int(time.time() - t0)} s so far, usually 1-4 min")
+            time.sleep(5)
+        if proc.poll() is None: proc.kill()
     if not os.path.exists(f): raise RuntimeError("email_alerts.sh produced no file")
     d = json.load(open(f))
     EMAIL_LI_MSGS[:] = d.get("li_messages", [])
@@ -683,7 +704,11 @@ def src_email(since):
             j["tags"] = "email alert; " + (txt[min(ms):] if ms else txt)[:700]
         else:
             j["tags"] = "email alert; details unknown (posting could not be read)"; j["details_unknown"] = True
-    with ThreadPoolExecutor(6) as ex: list(ex.map(enrich, cand))
+    done = [0]
+    def enrich_counted(j):
+        enrich(j); done[0] += 1
+        PROG.tick("email alerts", done[0], len(cand), f"reading postings of alert jobs ({len(out)} jobs in the emails)")
+    with ThreadPoolExecutor(6) as ex: list(ex.map(enrich_counted, cand))
     return out
 
 
@@ -934,9 +959,14 @@ def drop_excluded_tech(core, reloc, status):
         if j["source"] in ("nofluffjobs", "justjoin", "bulldogjob") or str(j.get("tags", "")).startswith("email alert"):
             return tech_required(j, fetch_posting(j))
         return tech_required(j)
-    n = 0
+    n, total, done = 0, len(core) + len(reloc), [0]
+    def counted(j):
+        r = check(j); done[0] += 1
+        if done[0] % 5 == 0 or done[0] == total:
+            PROG.set(phase=f"checking postings for {S.EXCLUDED_TECH_NAME}: {done[0]}/{total}")
+        return r
     for lst in (core, reloc):
-        with ThreadPoolExecutor(6) as ex: flags = list(ex.map(check, lst))
+        with ThreadPoolExecutor(6) as ex: flags = list(ex.map(counted, lst))
         n += sum(flags); lst[:] = [j for j, f in zip(lst, flags) if not f]
     if n: status[f"dropped: requires {S.EXCLUDED_TECH_NAME}"] = n
 
@@ -1240,21 +1270,35 @@ STATUS_HTML = os.path.join(REPORTS, "status.html")
 
 
 class Progress:
+    """Live status page for a run (reports/status.html; a --dry-run writes status-dry-run.html).
+
+    Each source reports start, end and, where it can, sub-progress (PROG.tick: requests done/total + what it is doing).
+    The page shows per-source run time and time since its last activity, and flags a running source that has been
+    silent for STALL_S seconds as possibly stuck. Times tick in the browser; the data refreshes every 5 s."""
     COLORS = {"OK": ("#2e7d32", "#fff"), "PARTIAL": ("#f9a825", "#1c1c1c"), "FAILED": ("#c62828", "#fff")}
+    STALL_S = 90
 
     def __init__(self):
         self.enabled = self.allow_open = self.opened = False
+        self.path, self.foreground, self.title = STATUS_HTML, False, "Job digest run"
         self.t0, self.started = time.time(), dt.datetime.now()
         self.phase, self.src, self.final, self.note, self.links, self.elapsed = "starting", {}, None, "", [], 0
+        self.phase_t, self.last_activity, self._last_write = time.time(), time.time(), 0.0
         self.lock = threading.RLock()
 
-    def begin(self, enabled, allow_open):
+    def begin(self, enabled, allow_open, dry=False):
+        """dry: a --dry-run writes its own page (status-dry-run.html, never the live status.html) and opens it in front."""
         self.enabled, self.allow_open = enabled, allow_open
+        self.t0, self.started = time.time(), dt.datetime.now()   # the run starts now, not at import
+        if dry:
+            self.path, self.foreground, self.title = os.path.join(REPORTS, "status-dry-run.html"), True, "Job digest DRY RUN (nothing saved)"
         self.write()
 
     def set(self, phase=None, note=None):
-        if phase: self.phase = phase
-        if note is not None: self.note = note
+        with self.lock:
+            if phase and phase != self.phase: self.phase, self.phase_t = phase, time.time()
+            if note is not None: self.note = note
+            self.last_activity = time.time()
         self.write()
 
     def init_sources(self, names):
@@ -1263,13 +1307,33 @@ class Progress:
         self.write()
 
     def source(self, name, state, n="", err=""):
+        now = time.time()
         with self.lock:
-            self.src[name] = {"state": state, "n": n, "err": err}
+            v = self.src.setdefault(name, {})
+            if state == "running":
+                tries = v.get("attempts", 0) + 1
+                v.clear(); v.update(t_start=now, attempts=tries)
+            v.update(state=state, n=n, err=err, seen=now)
+            if state in ("ok", "error"): v["t_end"] = now
+            if state == "ok" and v.get("total"): v["done"] = v["total"]   # sources may stop early (e.g. reached the last run's date)
+            self.last_activity = now
             if self.phase.startswith("fetching sources"):
-                running = [k for k, v in self.src.items() if v["state"] == "running"]
-                done = sum(1 for v in self.src.values() if v["state"] in ("ok", "error"))
+                running = [k for k, x in self.src.items() if x["state"] == "running"]
+                done = sum(1 for x in self.src.values() if x["state"] in ("ok", "error"))
                 self.phase = f"fetching sources {done} of {len(self.src)} done" + (f" (now: {', '.join(running[:3])})" if running else "")
         self.write()
+
+    def tick(self, name, done=None, total=None, detail=None):
+        """Sub-progress from inside a source: requests done/total and what it is doing now. Cheap: writes at most once a second."""
+        now = time.time()
+        with self.lock:
+            v = self.src.get(name)
+            if v is None: return
+            if done is not None: v["done"] = done
+            if total is not None: v["total"] = total
+            if detail is not None: v["detail"] = detail
+            v["seen"] = self.last_activity = now
+        if now - self._last_write >= 1: self.write()
 
     def _nav(self):
         """Always-visible links: today's reports (or 'not ready yet'), the latest earlier reports, the tracker."""
@@ -1290,24 +1354,58 @@ class Progress:
         return "<p style='font-size:15px'>" + " · ".join(parts) + "</p>"
 
     def finish(self, result, note, links=()):
-        self.final, self.note, self.links = result, note, list(links)
-        self.phase = {"OK": "DONE", "PARTIAL": "DONE (partial)", "FAILED": "FAILED"}[result]
-        self.elapsed = time.time() - self.t0
+        with self.lock:
+            self.final, self.note, self.links = result, note, list(links)
+            self.phase = {"OK": "DONE", "PARTIAL": "DONE (partial)", "FAILED": "FAILED"}[result]
+            self.elapsed = time.time() - self.t0
         self.write()
+
+    @staticmethod
+    def _dur(s):
+        s = int(max(0, s)); return f"{s // 60}:{s % 60:02d}"
 
     def write(self):
         if not self.enabled: return
         try:
             with self.lock:
-                e = html.escape
-                lab = {"pending": "<span class=m>pending</span>", "running": "<b class=r>running…</b>", "retrying": "<b class=r>retrying…</b>"}
-                names = sorted(self.src, key=lambda k: (k not in KEY_SOURCES, k))
-                rows = ""
+                self._last_write = now = time.time()
+                e, ms = html.escape, (lambda t: int(t * 1000))
+                live = not self.final
+                # time cells: data-since (count up from), data-dur (fixed). JS keeps them ticking between refreshes.
+                def since(t, cls=""):
+                    return f"<span class='t {cls}' data-since='{ms(t)}'>{self._dur(now - t)}</span>" if live else self._dur(now - t)
+                lab = {"pending": "<span class=m>pending</span>", "running": "<b class=r>running…</b>", "retrying": "<b class=r>retrying…</b>",
+                       "ok": "<b class=g>OK</b>", "error": "<b class=x>error</b>"}
+                names = sorted(self.src, key=lambda k: ({"running": 0, "error": 1, "pending": 2, "ok": 3}.get(self.src[k]["state"], 4),
+                                                        k not in KEY_SOURCES, k))
+                rows, stalled = "", []
                 for k in names:
                     v = self.src[k]
-                    st = lab.get(v["state"]) or ("<b class=g>OK</b>" if v["state"] == "ok" else "<b class=x>error</b>")
-                    rows += (f"<tr><td>{e(k)}{' <small class=m>key</small>' if k in KEY_SOURCES else ''}</td><td>{st}</td>"
-                             f"<td>{e(str(v['n']))}</td><td class=x>{e(v['err'])}</td></tr>")
+                    st = v["state"]
+                    prog = ""
+                    if v.get("total"):
+                        pct = 100 * v.get("done", 0) / max(v["total"], 1)
+                        prog = (f"<div class=bar><i style='width:{pct:.0f}%'></i></div>"
+                                f"<small>{v.get('done', 0)}/{v['total']} ({pct:.0f}%)</small>")
+                    elif v.get("done"):
+                        prog = f"<small>{v['done']} done</small>"
+                    if v.get("detail"): prog += f"<div class=m><small>{e(str(v['detail'])[:110])}</small></div>"
+                    if st == "running":
+                        took = since(v["t_start"])
+                        quiet = now - v.get("seen", v["t_start"])
+                        if quiet > self.STALL_S: stalled.append(k)
+                        act = since(v.get("seen", v["t_start"]), "quiet")
+                    elif "t_end" in v:
+                        took, act = self._dur(v["t_end"] - v["t_start"]), "<span class=m>–</span>"
+                    else:
+                        took = act = "<span class=m>–</span>"
+                    att = f" <small class=m>(try {v['attempts']})</small>" if v.get("attempts", 1) > 1 else ""
+                    rows += (f"<tr class='{st}'><td>{e(k)}{' <small class=m>key</small>' if k in KEY_SOURCES else ''}</td><td>{lab.get(st, e(st))}{att}</td>"
+                             f"<td>{prog}</td><td>{took}</td><td>{act}</td><td>{e(str(v.get('n', '')))}</td><td class=x>{e(v.get('err', ''))}</td></tr>")
+                counts = {s: sum(1 for v in self.src.values() if v["state"] == s) for s in ("ok", "error", "running", "pending")}
+                summary = (f"<b>{counts['ok'] + counts['error']}</b> of <b>{len(self.src)}</b> sources done · "
+                           f"<span class=g>{counts['ok']} OK</span> · <span class=x>{counts['error']} errors</span> · "
+                           f"<span class=r>{counts['running']} running</span> · {counts['pending']} pending") if self.src else ""
                 banner = ""
                 if self.final:
                     bg, fg = self.COLORS[self.final]
@@ -1316,32 +1414,61 @@ class Progress:
                               f"<div style='font:800 40px/1.1 -apple-system,system-ui,sans-serif'>{self.final}</div>"
                               f"<div style='font:600 16px/1.4 -apple-system,system-ui,sans-serif;margin-top:6px'>{e(self.note)}</div>"
                               f"<div style='margin-top:8px;font:600 16px -apple-system,system-ui,sans-serif'>{links}</div></div>")
+                elif stalled:
+                    banner = (f"<div class=warn>No activity for over {self.STALL_S} s from: <b>{e(', '.join(stalled))}</b>. "
+                              f"It may be stuck (slow site or rate limit). The run aborts itself after {RUN_DEADLINE_MIN} min.</div>")
+                elif now - self.last_activity > self.STALL_S:
+                    banner = f"<div class=warn>No progress reported for {self._dur(now - self.last_activity)} (phase: {e(self.phase)}).</div>"
                 refresh = "" if self.final else "<meta http-equiv=refresh content=5>"
-                el = (f"{int(self.elapsed)} s" if self.final else
-                      f"<span id=el data-t0='{int(self.t0 * 1000)}'>{int(time.time() - self.t0)} s</span>")
-                script = "" if self.final else ("<script>var el=document.getElementById('el');setInterval(function(){"
-                         "el.textContent=Math.round((Date.now()-el.dataset.t0)/1000)+' s'},1000)</script>")
+                el = self._dur(self.elapsed) if self.final else since(self.t0)
+                script = "" if self.final else (
+                    "<script>(function(){function f(s){s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}"
+                    f"function u(){{var n=Date.now();document.querySelectorAll('[data-since]').forEach(function(x){{var s=(n-x.dataset.since)/1000;"
+                    f"x.textContent=f(s);if(x.classList.contains('quiet'))x.classList.toggle('x',s>{self.STALL_S});}});"
+                    f"document.getElementById('upd').textContent=f((n-{ms(now)})/1000)}}"
+                    "u();setInterval(u,1000)})()</script>")
                 doc = f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">{refresh}
-<title>Job digest status</title><style>
-:root{{--bg:#fbfaf7;--fg:#1c1c1c;--mut:#6b6b6b;--line:#e4e1da;--ok:#2e7d32;--run:#1f4e8c;--bad:#c62828}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#16171a;--fg:#e8e6e1;--mut:#9a978f;--line:#2c2d31;--ok:#6fcf74;--run:#8ab4f8;--bad:#ff8a80}}}}
+<title>{'Job digest ' + (self.final or 'running')}</title><style>
+:root{{--bg:#fbfaf7;--fg:#1c1c1c;--mut:#6b6b6b;--line:#e4e1da;--ok:#2e7d32;--run:#1f4e8c;--bad:#c62828;--warn:#fff4d6}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#16171a;--fg:#e8e6e1;--mut:#9a978f;--line:#2c2d31;--ok:#6fcf74;--run:#8ab4f8;--bad:#ff8a80;--warn:#3a3020}}}}
 body{{background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:24px 16px}}
-table{{border-collapse:collapse;width:100%;max-width:760px}} td,th{{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}}
-.m{{color:var(--mut)}} .g{{color:var(--ok)}} .r{{color:var(--run)}} .x{{color:var(--bad)}} h1{{font-size:20px;margin:0 0 6px}}</style>
-{banner}<h1>Job digest run</h1>
+table{{border-collapse:collapse;width:100%;max-width:1100px}} td,th{{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}}
+th{{font-size:13px;color:var(--mut);font-weight:600}} .t{{font-variant-numeric:tabular-nums}}
+.m{{color:var(--mut)}} .g{{color:var(--ok)}} .r{{color:var(--run)}} .x{{color:var(--bad)}} h1{{font-size:20px;margin:0 0 6px}}
+.bar{{width:140px;height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:4px 0 2px}} .bar i{{display:block;height:100%;background:var(--run)}}
+tr.ok .bar i{{background:var(--ok)}} .warn{{background:var(--warn);border:1px solid #e0b84a;padding:10px 12px;border-radius:6px;margin:0 0 12px;max-width:1076px}}</style>
+{banner}<h1>{e(self.title)}</h1>
 {self._nav()}
-<p>Started <b>{self.started:%a %d %b %H:%M:%S}</b> · elapsed <b>{el}</b> · phase: <b>{e(self.phase)}</b></p>
+<p>Started <b>{self.started:%a %d %b %H:%M:%S}</b> · elapsed <b class=t>{el}</b> · phase: <b>{e(self.phase)}</b>
+{'' if self.final else f" <span class=m>(for {since(self.phase_t)})</span> · page data <span class='t m' id=upd>0:00</span> old"}</p>
+<p>{summary}</p>
 {'' if self.final or not self.note else f'<p class=m>{e(self.note)}</p>'}
-<table><tr><th>Source</th><th>State</th><th>Jobs kept</th><th>Error</th></tr>{rows}</table>{script}"""
+<table><tr><th>Source</th><th>State</th><th>Progress</th><th>Run time</th><th>Last activity</th><th>Jobs kept</th><th>Error</th></tr>{rows}</table>{script}"""
                 os.makedirs(REPORTS, exist_ok=True)
-                tmp = STATUS_HTML + ".tmp"
+                tmp = self.path + ".tmp"
                 with open(tmp, "w") as f: f.write(doc)
-                os.replace(tmp, STATUS_HTML)
+                os.replace(tmp, self.path)
                 if self.allow_open and not self.opened:
                     self.opened = True
-                    subprocess.run(["open", "-g", STATUS_HTML])
+                    subprocess.run(["open"] + ([] if self.foreground else ["-g"]) + [self.path])
+                    if self.foreground: bring_tab_to_front("file://" + self.path)
         except Exception:
             traceback.print_exc()
+
+
+
+def bring_tab_to_front(url, wait=1.5):
+    """`open` adds the page as a tab in Chrome's front window but may leave another tab active (or another window
+    in front). Select the tab with this URL and bring its window and Chrome to the front. No-op if Chrome isn't running."""
+    scr = ('on run argv\nset target to item 1 of argv\ntell application "Google Chrome"\nrepeat with w in windows\n'
+           'set i to 0\nrepeat with t in tabs of w\nset i to i + 1\nif URL of t is target then\n'
+           'set active tab index of w to i\nset index of w to 1\nactivate\nreturn "shown"\nend if\nend repeat\nend repeat\n'
+           'end tell\nreturn "not found"\nend run')
+    try:
+        time.sleep(wait)   # give the browser a moment to create the tab
+        subprocess.run(["osascript", "-e", scr, url], capture_output=True, timeout=20)
+    except Exception:
+        pass
 
 
 PROG = Progress()
@@ -1508,7 +1635,7 @@ def main():
     cached = json.load(open(cache_file)) if os.path.exists(cache_file) else None
     done_today = state.get("last_day") == today and "--force" not in args and not dry
     retry_keys = [k for k in (cached or {}).get("failed_key", []) if k in SOURCES] if done_today and cached and not only else []
-    PROG.begin(enabled=not dry, allow_open="--no-open" not in args and (not done_today or bool(retry_keys)))
+    PROG.begin(enabled=True, allow_open="--no-open" not in args and (dry or not done_today or bool(retry_keys)), dry=dry)
     if done_today and not retry_keys:
         last = open(LAST_RUN).read().strip() if os.path.exists(LAST_RUN) else ""
         m = re.match(r"\S+ \S+ (OK|PARTIAL|FAILED)\b", last)
@@ -1563,6 +1690,7 @@ def main():
         for name, lst in (("CORE", core), ("RELOCATION", reloc)):
             print(f"== {name} {len(lst)}")
             for j in lst: print(f"{j['score']:>3} {j['source']:<22} {j['title'][:55]} | {j['company'][:20]} | {j['where'][:40]} | {j.get('country','')}")
+        PROG.finish(result, f"dry run: {n_src - n_err}/{n_src} sources OK; {len(core)} core / {len(reloc)} relocation new jobs (printed in the terminal, nothing saved)")
         return
 
     PROG.set(phase="writing reports")
