@@ -92,6 +92,50 @@ cv/launch_batch.sh <batch> "<Company>/<Role>" ...
 
 Schedule the digest with `setup/install_launchd.sh` (template: `launchd/jobdigest.plist.template`).
 
+### Optional OpenRouter grading
+
+The daily digest uses Claude CLI grading by default. To use OpenRouter only for the first
+A/B/C/X grading pass, set this in `personal/jobkit_settings.py`:
+
+```python
+LLM_PROVIDER = "openrouter"
+OPENROUTER_MODEL = "anthropic/claude-haiku-4.5"
+```
+
+Set an API key in the environment, not in source control:
+
+```sh
+export OPENROUTER_API_KEY="..."
+python3 digest/jobs.py --force --no-open
+```
+
+When OpenRouter grading is enabled, the candidate profile in `DIGEST_DATA/profile.md` and
+the shortlisted job details are sent to OpenRouter and the selected model provider. Use this
+option only if you are comfortable sharing that information with those providers.
+
+For a temporary trial without changing personal settings:
+
+```sh
+LLM_PROVIDER=openrouter \
+OPENROUTER_API_KEY="..." \
+OPENROUTER_MODEL="openai/gpt-4o-mini" \
+python3 digest/jobs.py --force --no-open
+```
+
+PowerShell:
+
+```powershell
+$env:LLM_PROVIDER = "openrouter"
+$env:OPENROUTER_API_KEY = "..."
+$env:OPENROUTER_MODEL = "openai/gpt-4o-mini"
+python digest/jobs.py --force --no-open
+```
+
+On macOS/Unix, the same shell environment must also be available to launchd for unattended
+runs. A missing key or OpenRouter error leaves the existing rule-based grades unchanged.
+Verification, Gmail/Wispr tracking, Chrome board loading and Claude CV agents are unchanged
+in this provider option.
+
 **Scope:** macOS only. The sources are tuned for a candidate based in Poland / the EU (Polish job boards, EU remote boards, LinkedIn, ECB, KPMG); the global boards work from anywhere.
 
 ## Design notes

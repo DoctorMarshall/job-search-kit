@@ -23,6 +23,7 @@ and opens it. Run by launchd at 08:00, at login and hourly, at most once a day a
 """
 import datetime as dt, html, http.client, json, os, re, socket, subprocess, sys, threading, time, traceback
 import urllib.parse, urllib.request
+import urllib.error
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
@@ -844,8 +845,11 @@ def mark_seen(seen, j, day):
 
 
 def ai_grade(jobs, reloc=False):
-    """One small Haiku call: grade the shortlist A/B/C with a one-line reason."""
-    profile = open(PROFILE).read() if os.path.exists(PROFILE) else ""
+    """One small model call: grade the shortlist A/B/C with a one-line reason."""
+    profile = ""
+    if os.path.exists(PROFILE):
+        with open(PROFILE, encoding="utf-8") as profile_file:
+            profile = profile_file.read()
     lines = "\n".join(f"{i}|{j['title']}|{j['company']}|{j['where']} {j['mode']}|{j['salary'] or '-'}|{j['tags'][:120]}"
                       for i, j in enumerate(jobs))
     prompt = (f"Candidate profile:\n{profile}\n\nJobs (index|title|company|location|salary|tags):\n{lines}\n\n"
@@ -854,17 +858,51 @@ def ai_grade(jobs, reloc=False):
               "visa, company plans). " + S.GRADE_EXCLUSIONS + "STRICT: A means a clear match on title, seniority AND stack with no visible gap; if the stack, domain or level is only partly shown, grade B, never A. " + S.GRADE_LANGUAGE + (
               "These are RELOCATION jobs outside the EU: judge role fit only; never mention visa, country, on-site or relocation. " if reloc else "") + "If a location says 'not verified', grade at most B and write 'location not verified'. Reply ONLY with JSON lines, one per job: "
               '{"i":0,"g":"A","why":"max 12 words: which strength it matches, any gap"}')
-    r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence"], input=prompt, capture_output=True,
-                       text=True, timeout=240)
-    for line in r.stdout.splitlines():
+    provider = os.environ.get("LLM_PROVIDER", getattr(S, "LLM_PROVIDER", "claude")).lower()
+    if provider == "openrouter":
+        key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+        if not key:
+            return False
+        payload = json.dumps({
+            "model": os.environ.get("OPENROUTER_MODEL", getattr(S, "OPENROUTER_MODEL", "anthropic/claude-haiku-4.5")),
+            "messages": [{"role": "user", "content": prompt}],
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=payload,
+            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=240) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            output = result["choices"][0]["message"]["content"]
+        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError,
+                KeyError, IndexError, TypeError):
+            return False
+        success = True
+    elif provider == "claude":
+        r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence"], input=prompt, capture_output=True,
+                           text=True, timeout=240)
+        output = r.stdout
+        success = r.returncode == 0
+    else:
+        return False
+    if not isinstance(output, str):
+        return False
+    applied = False
+    for line in output.splitlines():
         m = re.search(r"\{.*\}", line)
         if not m: continue
         try:
-            o = json.loads(m.group(0)); j = jobs[int(o["i"])]
+            o = json.loads(m.group(0)); i = int(o["i"])
+            if provider == "openrouter" and (i < 0 or i >= len(jobs) or o.get("g") not in ("A", "B", "C", "X")):
+                continue
+            j = jobs[i]
             j["grade"], j["why"] = o.get("g", j["grade"]), o.get("why", "")
+            applied = applied or (o.get("g") in ("A", "B", "C", "X"))
         except Exception:
             pass
-    return r.returncode == 0
+    return success if provider == "claude" else applied
 
 
 def _clean(raw):
@@ -1212,10 +1250,13 @@ def grade_all(core, reloc, status):
         if str(j.get("why") or "").startswith("verified:"): clean_why(j)
     core = [j for j in core if not j.get("applied") and not str(j.get("why") or "").startswith("verified:")]
     reloc = [j for j in reloc if not j.get("applied") and not str(j.get("why") or "").startswith("verified:")]
+    provider = os.environ.get("LLM_PROVIDER", getattr(S, "LLM_PROVIDER", "claude")).lower()
+    model = (os.environ.get("OPENROUTER_MODEL", getattr(S, "OPENROUTER_MODEL", "anthropic/claude-haiku-4.5"))
+             if provider == "openrouter" else "haiku")
     for lst, cap, rl, key in ((core, 40, False, "haiku grading core"), (reloc, 25, True, "haiku grading relocation")):
         if not lst: continue
         try:
-            PROG.set(phase=f"Haiku grading {'relocation' if rl else 'core'} ({len(lst[:cap])} jobs)")
+            PROG.set(phase=f"grading {'relocation' if rl else 'core'} ({provider}: {model}; {len(lst[:cap])} jobs)")
             if ai_grade(lst[:cap], rl):
                 status[key] = len(lst[:cap])
                 PROG.set(phase=f"Sonnet verify {'relocation' if rl else 'core'}")
