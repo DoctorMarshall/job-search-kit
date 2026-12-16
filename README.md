@@ -109,6 +109,10 @@ export OPENROUTER_API_KEY="..."
 python3 digest/jobs.py --force --no-open
 ```
 
+When OpenRouter grading is enabled, the candidate profile in `DIGEST_DATA/profile.md` and
+the shortlisted job details are sent to OpenRouter and the selected model provider. Use this
+option only if you are comfortable sharing that information with those providers.
+
 For a temporary trial without changing personal settings:
 
 ```sh

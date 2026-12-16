@@ -89,7 +89,7 @@ class OpenRouterGradingTests(unittest.TestCase):
         jobs_list = [{"title": "Backend Engineer", "company": "Example", "where": "Remote",
                       "mode": "remote", "salary": "", "tags": "python", "grade": "B", "why": "rule match"}]
 
-        self.assertTrue(jobs.ai_grade(jobs_list))
+        self.assertFalse(jobs.ai_grade(jobs_list))
         self.assertEqual(jobs_list[0]["grade"], "B")
         self.assertEqual(jobs_list[0]["why"], "rule match")
 
@@ -108,6 +108,21 @@ class OpenRouterGradingTests(unittest.TestCase):
         self.assertEqual(jobs_list[0]["grade"], "A")
         urlopen.assert_not_called()
         self.assertEqual(run.call_args.args[0][:4], ["claude", "-p", "--model", "haiku"])
+
+    @patch("digest.jobs.subprocess.run")
+    @patch("urllib.request.urlopen")
+    def test_claude_nonzero_exit_still_parses_stdout(self, urlopen, run):
+        jobs.S.LLM_PROVIDER = "claude"
+        run.return_value = Mock(
+            returncode=1,
+            stdout='{"i":0,"g":"A","why":"strong backend match"}',
+        )
+        jobs_list = [{"title": "Backend Engineer", "company": "Example", "where": "Remote",
+                      "mode": "remote", "salary": "", "tags": "python", "grade": "C", "why": ""}]
+
+        self.assertFalse(jobs.ai_grade(jobs_list))
+        self.assertEqual(jobs_list[0]["grade"], "A")
+        urlopen.assert_not_called()
 
 
 if __name__ == "__main__":

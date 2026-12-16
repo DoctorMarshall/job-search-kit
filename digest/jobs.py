@@ -879,25 +879,30 @@ def ai_grade(jobs, reloc=False):
         except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError,
                 KeyError, IndexError, TypeError):
             return False
+        success = True
     elif provider == "claude":
         r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence"], input=prompt, capture_output=True,
                            text=True, timeout=240)
-        if r.returncode != 0:
-            return False
         output = r.stdout
+        success = r.returncode == 0
     else:
         return False
     if not isinstance(output, str):
         return False
+    applied = False
     for line in output.splitlines():
         m = re.search(r"\{.*\}", line)
         if not m: continue
         try:
-            o = json.loads(m.group(0)); j = jobs[int(o["i"])]
+            o = json.loads(m.group(0)); i = int(o["i"])
+            if provider == "openrouter" and (i < 0 or i >= len(jobs) or o.get("g") not in ("A", "B", "C", "X")):
+                continue
+            j = jobs[i]
             j["grade"], j["why"] = o.get("g", j["grade"]), o.get("why", "")
+            applied = applied or (o.get("g") in ("A", "B", "C", "X"))
         except Exception:
             pass
-    return True
+    return success if provider == "claude" else applied
 
 
 def _clean(raw):
@@ -1245,10 +1250,13 @@ def grade_all(core, reloc, status):
         if str(j.get("why") or "").startswith("verified:"): clean_why(j)
     core = [j for j in core if not j.get("applied") and not str(j.get("why") or "").startswith("verified:")]
     reloc = [j for j in reloc if not j.get("applied") and not str(j.get("why") or "").startswith("verified:")]
+    provider = os.environ.get("LLM_PROVIDER", getattr(S, "LLM_PROVIDER", "claude")).lower()
+    model = (os.environ.get("OPENROUTER_MODEL", getattr(S, "OPENROUTER_MODEL", "anthropic/claude-haiku-4.5"))
+             if provider == "openrouter" else "haiku")
     for lst, cap, rl, key in ((core, 40, False, "haiku grading core"), (reloc, 25, True, "haiku grading relocation")):
         if not lst: continue
         try:
-            PROG.set(phase=f"Haiku grading {'relocation' if rl else 'core'} ({len(lst[:cap])} jobs)")
+            PROG.set(phase=f"grading {'relocation' if rl else 'core'} ({provider}: {model}; {len(lst[:cap])} jobs)")
             if ai_grade(lst[:cap], rl):
                 status[key] = len(lst[:cap])
                 PROG.set(phase=f"Sonnet verify {'relocation' if rl else 'core'}")
