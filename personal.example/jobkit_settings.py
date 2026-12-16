@@ -6,6 +6,10 @@ paths are relative to this file's folder, so the sample data next to it works ou
 """
 import re
 
+# ================================================================ AI provider (digest grading)
+LLM_PROVIDER = "claude"                 # claude | openrouter
+OPENROUTER_MODEL = "anthropic/claude-haiku-4.5"
+
 # ================================================================ who and where (paths may use ~)
 CANDIDATE_NAME = "Alex Example"
 DIGEST_DATA = "digest"                    # digest state.json, cache/, reports/, profile.md, last-run.txt, run.log, .claude-token
