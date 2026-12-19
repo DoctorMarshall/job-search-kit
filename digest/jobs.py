@@ -14,7 +14,7 @@ and opens it. Run by launchd at 08:00, at login and hourly, at most once a day a
   python3 jobs.py --dry-run  no Claude call, does not mark jobs seen, no report; prints the new jobs and opens
                              a live progress page (reports/status-dry-run.html)
   python3 jobs.py --from-cache [date]  rebuild reports from cache/<date>.json (default today): NO source fetches, seen-state and done flag untouched,
-                             writes reports/<date>[-relocation]-cache.html; add --regrade to re-run Haiku + Sonnet verify on the cached jobs
+                             writes reports/<date>[-relocation]-cache.html; add --regrade to re-run the Haiku and Sonnet passes on the cached jobs
                              (posting text cached in cache/postings/<id>.txt and reused); --no-open skips the browser. Every live run saves its
                              fetched + filtered + graded jobs to cache/<date>.json.
   python3 jobs.py --add chrome  fetch a source now (here pracuj+theprotocol via Claude in Chrome) and merge its new jobs
